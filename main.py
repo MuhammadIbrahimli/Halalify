@@ -13,7 +13,7 @@ from aiogram.fsm.storage.memory import MemoryStorage
 project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(project_root))
 
-from core.config import BOT_TOKEN
+from config import BOT_TOKEN, ADMIN_TELEGRAM_ID
 from database.db import init_db, get_or_create_user, save_transaction, get_report_data
 
 # Включаем логирование
@@ -35,6 +35,10 @@ class TransactionStates(StatesGroup):
     waiting_for_amount = State()
     waiting_for_category = State()
     waiting_for_note = State()
+
+
+class FeedbackStates(StatesGroup):
+    waiting_for_feedback = State()
 
 
 def classify_expense(category: str) -> tuple[str, str]:
@@ -60,14 +64,17 @@ def classify_expense(category: str) -> tuple[str, str]:
 @dp.message(Command("start"))
 async def start_handler(message: types.Message):
     text = (
-        "Ассаляму алейкум!\n\n"
-        "Я — бот для учёта личных финансов и ориентировочной оценки расходов с точки зрения шариата.\n\n"
-        "⚠️ Важно: я не выдаю фетвы и не заменяю учёных.\n"
-        "Моя цель — помочь тебе анализировать траты и осознанно относиться к финансам.\n\n"
+        "Ассаляму алейкум.\n\n"
+        "Этот бот помогает вести финансовый учёт и смотреть на траты с точки зрения дозволенного, сомнительного и запретного.\n\n"
+        "Бот не является учёным и не выносит религиозных решений — он лишь инструмент осознанности.\n\n"
+        "❌ Не подходит тем, кто не хочет вести учёт\n"
+        "❌ Не подходит тем, кто не считает религию важной\n\n"
+        "✅ Подходит тем, кто хочет следить за своим ризком\n\n"
         "Доступные команды:\n"
-        "/income - добавить доход\n"
-        "/expense - добавить расход\n"
-        "/report - отчёт за 7 дней"
+        "/income — добавить доход\n"
+        "/expense — добавить расход\n"
+        "/report — отчёт за 7 дней\n"
+        "/feedback — оставить отзыв о боте"
     )
     await message.answer(text)
 
@@ -241,6 +248,61 @@ async def process_note_internal(message: types.Message, state: FSMContext, note:
         )
     
     await message.answer(response)
+    await state.clear()
+
+
+@dp.message(Command("feedback"))
+async def feedback_command(message: types.Message, state: FSMContext):
+    """Начало процесса отправки отзыва"""
+    await message.answer(
+        "Поделитесь своими мыслями о боте.\n"
+        "Напишите ваш отзыв, предложения или замечания.\n\n"
+        "Можете ответить на следующие вопросы:\n"
+        "1️⃣ Было ли понятно, как пользоваться?\n"
+        "2️⃣ Что было неудобно?\n"
+        "3️⃣ Пользовался ли ты /report?\n"
+        "4️⃣ Хотелось ли продолжить пользоваться?\n"
+        "5️⃣ Что бы ты убрал?"
+    )
+
+    await state.set_state(FeedbackStates.waiting_for_feedback)
+
+
+@dp.message(FeedbackStates.waiting_for_feedback)
+async def process_feedback(message: types.Message, state: FSMContext):
+    """Обработка отзыва и отправка администратору"""
+    feedback_text = message.text.strip()
+    
+    if not feedback_text:
+        await message.answer("Отзыв не может быть пустым. Пожалуйста, напишите ваш отзыв:")
+        return
+    
+    # Получаем информацию о пользователе
+    user = message.from_user
+    user_info = f"@{user.username}" if user.username else f"ID: {user.id}"
+    user_full_name = f"{user.first_name or ''} {user.last_name or ''}".strip() or "Не указано"
+    
+    # Формируем сообщение для администратора
+    admin_message = (
+        f"📝 Новый отзыв о боте\n\n"
+        f"От: {user_full_name} ({user_info})\n"
+        f"Отзыв:\n{feedback_text}"
+    )
+    
+    try:
+        # Отправляем отзыв администратору
+        await bot.send_message(chat_id=ADMIN_TELEGRAM_ID, text=admin_message)
+        
+        # Подтверждаем пользователю
+        await message.answer(
+            "✅ Спасибо за ваш отзыв! Ваше мнение очень важно для нас."
+        )
+    except Exception as e:
+        logging.error(f"Ошибка при отправке отзыва администратору: {e}")
+        await message.answer(
+            "❌ Произошла ошибка при отправке отзыва. Попробуйте позже."
+        )
+    
     await state.clear()
 
 
