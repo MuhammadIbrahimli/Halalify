@@ -4,7 +4,7 @@ import json
 import sys
 from pathlib import Path
 from aiogram import Bot, Dispatcher, types
-from aiogram.filters import Command
+from aiogram.filters import Command, StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
@@ -61,9 +61,9 @@ def classify_expense(category: str) -> tuple[str, str]:
     return "doubtful", "Категория не найдена в правилах. Требуется дополнительный анализ."
 
 
-@dp.message(Command("start"))
-async def start_handler(message: types.Message):
-    text = (
+def get_bot_description() -> str:
+    """Возвращает описание бота и доступные команды"""
+    return (
         "Ассаляму алейкум.\n\n"
         "Этот бот помогает вести финансовый учёт и смотреть на траты с точки зрения дозволенного, сомнительного и запретного.\n\n"
         "Бот не является учёным и не выносит религиозных решений — он лишь инструмент осознанности.\n\n"
@@ -74,9 +74,20 @@ async def start_handler(message: types.Message):
         "/income — добавить доход\n"
         "/expense — добавить расход\n"
         "/report — отчёт за 7 дней\n"
-        "/feedback — оставить отзыв о боте"
+        "/feedback — оставить отзыв о боте\n"
+        "/help — показать это сообщение"
     )
-    await message.answer(text)
+
+
+@dp.message(Command("start"))
+async def start_handler(message: types.Message):
+    await message.answer(get_bot_description())
+
+
+@dp.message(Command("help"))
+async def help_handler(message: types.Message):
+    """Обработчик команды /help"""
+    await message.answer(get_bot_description())
 
 
 @dp.message(Command("income"))
@@ -304,6 +315,17 @@ async def process_feedback(message: types.Message, state: FSMContext):
         )
     
     await state.clear()
+
+
+@dp.message(StateFilter(None))
+async def default_message_handler(message: types.Message):
+    """
+    Обработчик для обычных сообщений, когда пользователь не в состоянии FSM
+    Показывает описание бота и доступные команды
+    """
+    # Проверяем, что это текстовое сообщение и не команда
+    if message.text and not message.text.startswith('/'):
+        await message.answer(get_bot_description())
 
 
 async def main():
